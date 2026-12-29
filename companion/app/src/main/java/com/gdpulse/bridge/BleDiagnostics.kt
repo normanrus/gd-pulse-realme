@@ -11,7 +11,6 @@ import android.bluetooth.le.ScanCallback
 import android.bluetooth.le.ScanResult
 import android.bluetooth.le.ScanSettings
 import android.content.Context
-import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import java.util.UUID
@@ -144,14 +143,11 @@ class BleDiagnostics(private val context: Context) {
 
                 val nameChar = g.getService(GAP_SERVICE)?.getCharacteristic(GAP_NAME)
                 if (nameChar != null) {
-                    val ok = runCatching {
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                            g.readCharacteristic(nameChar) == BluetoothGatt.GATT_SUCCESS
-                        } else {
-                            g.readCharacteristic(nameChar)
-                        }
-                    }.getOrDefault(false)
-                    if (ok) return
+                    // Return type differs between API levels, so ignore it and
+                    // fall back to the services-only report if the read is silent.
+                    runCatching { g.readCharacteristic(nameChar) }
+                    handler.postDelayed({ finish(describe(null)) }, 3000)
+                    return
                 }
                 finish(describe(null))
             }
