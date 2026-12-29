@@ -1,0 +1,23 @@
+build/
+.cache/
+*.geode
+*.apk
+*.exe
+*.o
+*.obj
+*.so
+*.dll
+*.dylib
+.vs/
+.vscode/
+.idea/
+*.log
+cmake-build-*/
+
+# Android
+.gradle/
+local.properties
+*.iml
+captures/
+.externalNativeBuild/
+.cxx/
