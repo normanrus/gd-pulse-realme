@@ -20,13 +20,12 @@ if (WIN32)
     target_link_libraries(${PROJECT_NAME} PRIVATE ws2_32 wininet)
 endif()
 
-# Geode-specific defines
-target_compile_definitions(${PROJECT_NAME} PRIVATE GEODE_MOD_ID=\"gd.pulse.realme\")
-
 if (NOT DEFINED ENV{GEODE_SDK})
     message(FATAL_ERROR "GEODE_SDK environment variable must be set to the Geode SDK path")
 endif()
 
-# Pull in Geode SDK helpers
-include("$ENV{GEODE_SDK}/cmake/Geode.cmake")
-geode_package(${PROJECT_NAME} JSON mod.json)
+# Bring in Geode SDK (provides geode-sdk target, cocos2d-x, etc.)
+add_subdirectory($ENV{GEODE_SDK} ${CMAKE_BINARY_DIR}/geode-sdk-build)
+
+# Configure this mod (links to geode-sdk, runs `geode package new`, produces .geode)
+setup_geode_mod(${PROJECT_NAME})

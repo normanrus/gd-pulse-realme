@@ -16,10 +16,10 @@ jobs:
         with:
           submodules: recursive
 
-      - name: Set up Python (for Geode CLI helpers, optional)
-        uses: actions/setup-python@v5
+      - name: Install Ninja
+        uses: seanmiddleditch/gha-setup-ninja@v5
         with:
-          python-version: "3.11"
+          version: 1.11.1
 
       - name: Cache Geode SDK
         uses: actions/cache@v4
@@ -28,16 +28,11 @@ jobs:
           key: geode-sdk-v3.4.0
           restore-keys: geode-sdk-
 
-      - name: Install Ninja
-        uses: seanmiddleditch/gha-setup-ninja@v5
-        with:
-          version: 1.11.1
-
-      - name: Clone Geode SDK
+      - name: Clone Geode SDK (v3.4.0)
         shell: pwsh
         run: |
           $sdk = "D:\geode-sdk"
-          if (-not (Test-Path (Join-Path $sdk "cmake/Geode.cmake"))) {
+          if (-not (Test-Path (Join-Path $sdk "CMakeLists.txt"))) {
             git clone --depth 1 --branch v3.4.0 https://github.com/geode-sdk/geode.git $sdk
             Set-Location $sdk
             git submodule update --init --recursive
@@ -47,6 +42,21 @@ jobs:
         env:
           GIT_TERMINAL_PROMPT: 0
 
+      - name: Install Geode CLI (v4.0.2)
+        shell: pwsh
+        run: |
+          $cliDir = "D:\geode-cli"
+          if (-not (Test-Path (Join-Path $cliDir "geode.exe"))) {
+            New-Item -ItemType Directory -Force -Path $cliDir | Out-Null
+            $zip = "$cliDir\geode-cli.zip"
+            Invoke-WebRequest -Uri "https://github.com/geode-sdk/cli/releases/download/v4.0.2/geode-cli-v4.0.2-win.zip" -OutFile $zip -UseBasicParsing
+            Expand-Archive -Path $zip -DestinationPath $cliDir -Force
+            Get-ChildItem $cliDir
+          } else {
+            Write-Host "Geode CLI already present"
+          }
+          echo "$cliDir" | Out-File -FilePath $env:GITHUB_PATH -Append
+
       - name: Configure CMake
         shell: pwsh
         working-directory: mod
@@ -55,13 +65,13 @@ jobs:
         run: |
           cmake -S . -B build -G "Ninja" -DCMAKE_BUILD_TYPE=Release
 
-      - name: Build mod
+      - name: Build mod package
         shell: pwsh
         working-directory: mod
         env:
           GEODE_SDK: D:\geode-sdk
         run: |
-          cmake --build build --config Release
+          cmake --build build --config Release --target ${PROJECT_NAME}_PACKAGE
 
       - name: Locate geode package
         shell: pwsh
