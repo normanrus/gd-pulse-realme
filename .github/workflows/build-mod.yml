@@ -10,62 +10,58 @@ jobs:
   build:
     runs-on: windows-2022
     timeout-minutes: 45
-    env:
-      GEODE_SDK: D:\geode-sdk
 
     steps:
       - uses: actions/checkout@v4
         with:
           submodules: recursive
 
+      - name: Set up Python (for Geode CLI helpers, optional)
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Cache Geode SDK
+        uses: actions/cache@v4
+        with:
+          path: D:\geode-sdk
+          key: geode-sdk-v3.4.0
+          restore-keys: geode-sdk-
+
       - name: Install Ninja
         uses: seanmiddleditch/gha-setup-ninja@v5
-
-      - name: Install MSVC BuildTools cache hint
-        shell: pwsh
-        run: |
-          echo "Using preinstalled Visual Studio 2022"
+        with:
+          version: 1.11.1
 
       - name: Clone Geode SDK
         shell: pwsh
         run: |
-          $sdk = "$env:GEODE_SDK"
-          if (-not (Test-Path $sdk)) {
+          $sdk = "D:\geode-sdk"
+          if (-not (Test-Path (Join-Path $sdk "cmake/Geode.cmake"))) {
             git clone --depth 1 --branch v3.4.0 https://github.com/geode-sdk/geode.git $sdk
+            Set-Location $sdk
+            git submodule update --init --recursive
           } else {
-            Write-Host "Geode SDK already present at $sdk"
+            Write-Host "Geode SDK already present"
           }
-
-      - name: Init Geode SDK submodules
-        shell: pwsh
-        working-directory: ${{ env.GEODE_SDK }}
-        run: |
-          git submodule update --init --recursive
         env:
           GIT_TERMINAL_PROMPT: 0
-
-      - name: Setup Geode environment (geode-cmd)
-        shell: pwsh
-        run: |
-          $python = (Get-Command python -ErrorAction SilentlyContinue).Source
-          if (-not $python) {
-            Write-Host "Python not found; assuming it is on PATH"
-          }
-          Set-Location $env:GEODE_SDK
-          & python -m pip install --upgrade pip
-          & python -m pip install . || (Write-Host "pip install of Geode failed"; exit 1)
 
       - name: Configure CMake
         shell: pwsh
         working-directory: mod
+        env:
+          GEODE_SDK: D:\geode-sdk
         run: |
-          cmake -S . -B build -G "Visual Studio 17 2022" -A x64 -DCMAKE_BUILD_TYPE=Release
+          cmake -S . -B build -G "Ninja" -DCMAKE_BUILD_TYPE=Release
 
       - name: Build mod
         shell: pwsh
         working-directory: mod
+        env:
+          GEODE_SDK: D:\geode-sdk
         run: |
-          cmake --build build --config Release --target gd.pulse.realme
+          cmake --build build --config Release
 
       - name: Locate geode package
         shell: pwsh
