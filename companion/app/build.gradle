@@ -1,11 +1,11 @@
-// Pulse-bridge Android companion — top-level Gradle config.
+// Pulse-bridge Android companion — app module.
 //
 // Project: com.gdpulse.bridge
-// Min SDK: 26 (Health Connect), Target: 34
+// Min SDK: 26 (Health Connect), Target: 35
 
 plugins {
-    id 'com.android.application' version '8.7.0'
-    id 'org.jetbrains.kotlin.android' version '1.9.24'
+    id 'com.android.application'
+    id 'org.jetbrains.kotlin.android'
 }
 
 android {
