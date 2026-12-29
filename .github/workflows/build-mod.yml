@@ -8,110 +8,22 @@ on:
 
 jobs:
   build:
-    runs-on: windows-2022
-    timeout-minutes: 45
-
+    runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+
+      - name: Build Geode mod
+        id: geode
+        uses: geode-sdk/build-geode-mod@main
         with:
-          submodules: recursive
+          path: ./mod
+          sdk: given
+          cli: latest
+          build-config: Release
 
-      - name: Install Ninja
-        uses: seanmiddleditch/gha-setup-ninja@v5
-        with:
-          version: 1.11.1
-
-      - name: Set up MSVC (x64)
-        uses: ilammy/msvc-dev-cmd@v1
-        with:
-          arch: x64
-
-      - name: Cache Geode SDK
-        uses: actions/cache@v4
-        with:
-          path: D:\geode-sdk
-          key: geode-sdk-v3.4.0
-          restore-keys: geode-sdk-
-
-      - name: Clone Geode SDK (v3.4.0)
-        shell: pwsh
-        run: |
-          $sdk = "D:\geode-sdk"
-          if (-not (Test-Path (Join-Path $sdk "CMakeLists.txt"))) {
-            git clone --depth 1 --branch v3.4.0 https://github.com/geode-sdk/geode.git $sdk
-            Set-Location $sdk
-            git submodule update --init --recursive
-          } else {
-            Write-Host "Geode SDK already present"
-          }
-        env:
-          GIT_TERMINAL_PROMPT: 0
-
-      - name: Install Geode CLI (v4.0.2)
-        shell: pwsh
-        run: |
-          $cliDir = "D:\geode-cli"
-          if (-not (Test-Path (Join-Path $cliDir "geode.exe"))) {
-            New-Item -ItemType Directory -Force -Path $cliDir | Out-Null
-            $zip = "$cliDir\geode-cli.zip"
-            Invoke-WebRequest -Uri "https://github.com/geode-sdk/cli/releases/download/v4.0.2/geode-cli-v4.0.2-win.zip" -OutFile $zip -UseBasicParsing
-            Expand-Archive -Path $zip -DestinationPath $cliDir -Force
-            Get-ChildItem $cliDir
-          } else {
-            Write-Host "Geode CLI already present"
-          }
-          echo "$cliDir" | Out-File -FilePath $env:GITHUB_PATH -Append
-
-      - name: Install Geode loader binaries into SDK
-        shell: pwsh
-        env:
-          GEODE_SDK: D:\geode-sdk
-        run: |
-          # The geode CLI's install-binaries needs a local user profile we can't set up in CI,
-          # so we download the pre-built loader from the matching GitHub release and place it
-          # exactly where the SDK CMake expects it (bin/<version>/<platform-binary>).
-          $sdk = $env:GEODE_SDK
-          $version = (Get-Content "$sdk\VERSION").Trim()
-          $dst = "$sdk\bin\$version"
-          if (-not (Test-Path (Join-Path $dst "Geode.dll"))) {
-            New-Item -ItemType Directory -Force -Path $dst | Out-Null
-            $zip = "$env:RUNNER_TEMP\geode-win.zip"
-            Invoke-WebRequest -Uri "https://github.com/geode-sdk/geode/releases/download/v$version/geode-v$version-win.zip" -OutFile $zip -UseBasicParsing
-            Expand-Archive -Path $zip -DestinationPath $dst -Force
-            Write-Host "Installed Geode $version binaries to $dst"
-            Get-ChildItem $dst
-          } else {
-            Write-Host "Geode binaries already present at $dst"
-          }
-
-      - name: Configure CMake
-        shell: pwsh
-        working-directory: mod
-        env:
-          GEODE_SDK: D:\geode-sdk
-        run: |
-          cmake -S . -B build -G "Ninja" -DCMAKE_BUILD_TYPE=Release `
-            -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl
-
-      - name: Build mod package
-        shell: pwsh
-        working-directory: mod
-        env:
-          GEODE_SDK: D:\geode-sdk
-        run: |
-          cmake --build build --config Release
-
-      - name: Locate geode package
-        shell: pwsh
-        run: |
-          $pkg = Get-ChildItem -Recurse -Filter "*.geode" -Path mod/build | Select-Object -First 1
-          if (-not $pkg) { Write-Error "No .geode file produced"; exit 1 }
-          Write-Host "Found package: $($pkg.FullName)"
-          Copy-Item $pkg.FullName -Destination "gd.pulse.realme.geode" -Force
-
-      - name: Upload geode artifact
+      - name: Upload .geode
         uses: actions/upload-artifact@v4
         with:
           name: gd-pulse-realme-mod
-          path: gd.pulse.realme.geode
+          path: ${{ steps.geode.outputs.build-output }}/*.geode
           if-no-files-found: error
