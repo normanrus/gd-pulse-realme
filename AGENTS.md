@@ -49,6 +49,18 @@
 - `LevelInfoLayer::init(GJGameLevel*, bool)` is the hook for buttons on a level's
   info page; `m_level` is available there.
 
+## Companion app structure
+
+- `BpmBus` is the single source of truth: a source publishes, the TCP service and
+  the UI both read. The transport never knows which source is active.
+- Sources implement `BpmSource`: `BleHrSource` (standard GATT 0x180D),
+  `HealthConnectSource`, `ManualSource`. Adding a source means adding one class.
+- `PulseBridgeService` is transport only. It repeats the current value once a
+  second even when unchanged, so a steady reading is distinguishable from a dead
+  companion.
+- `BleDiagnostics` scans all devices for 10 s and flags which advertise 0x180D.
+  This is how to answer "can this watch be read at all?" empirically.
+
 ## Companion app gotchas
 
 - Health Connect permissions are **not** Android runtime permissions.
@@ -63,3 +75,14 @@
   different version".
 - An `Activity` that calls `finish()` in `onCreate` is indistinguishable from a
   crash to the user. Always leave a status screen on screen.
+
+## Hard limits worth remembering
+
+- Realme watches use a proprietary, authenticated BLE protocol with no public
+  documentation, and Gadgetbridge supports only Realme headphones
+  (`devices/realme/RealmeBudsT110Coordinator.java`), not their watches. Do not
+  promise direct watch support without evidence from the BLE scan.
+- Health Connect is a passive store: it only has heart rate if some other app
+  wrote it. Realme Fit's sync often covers steps and sleep only.
+- A standard BLE chest strap works with `BleHrSource` unchanged, which makes it
+  the reliable recommendation when a watch has no standard profile.

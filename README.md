@@ -43,30 +43,49 @@ Run Geometry Dash via Geode's launcher (the mod requires Geode injected).
 
 ## 2. Install the Android companion
 
-The companion is a foreground service that:
+The companion is a foreground service that turns *some* heart-rate reading into
+a TCP stream. Where that reading comes from is selectable, because vendor apps
+are unreliable about publishing it:
 
-1. Reads the latest heart-rate sample from **Health Connect** (which Realme Fit writes to).
-2. Opens a TCP server on `0.0.0.0:38217`.
-3. Sends one line per sample: `bpm=<int>;ts=<unix_ms>\n`.
+| Source | How it gets BPM | When to use it |
+|---|---|---|
+| **Watch (BLE)** | Reads the standard Bluetooth Heart Rate Service (`0x180D`) directly from the device | Any watch or chest strap that advertises the standard profile |
+| **Health Connect** | Polls the newest sample another app wrote into Health Connect | Realme Fit (or similar) actually syncs heart rate there |
+| **Manual** | Slider you drag | Verifying the whole chain without a device |
 
-### Setup steps (one time, on the phone)
+The app shows the live number large at the top, which is the "can I see my pulse
+on the phone" part; the service forwards that same number to the PC.
 
-1. Install **Realme Fit** and pair your Realme Watch S100.
-2. In **Realme Fit**, turn on continuous heart-rate monitoring, then enable
-   Health Connect sync (Settings → Connected services / Health Connect).
-3. Open **Health Connect** and confirm `Realme Fit` appears as a heart-rate data source.
-4. Install `pulse-bridge-debug.apk` and open it. The app shows a status screen
-   with three lines; work down the list until all three say `OK`:
-   - `Health Connect installed` — if missing, the button installs it.
-   - `heart rate permission granted` — the button opens Health Connect, where you
-     grant `pulse-bridge` read access to heart rate. This is **not** a normal
-     Android permission dialog, so it can only be granted from inside Health Connect.
-   - `service listening on port 38217` — tap **Start service**.
-5. Once running, the screen shows the last reading and the number of connected
-   clients, which is the quickest way to tell whether the watch, the phone and
-   the PC are each doing their part.
+### Which source will work with a Realme Watch S100?
 
----
+Realme watches speak a proprietary, authenticated BLE protocol. There is no
+public documentation for it and Gadgetbridge supports only Realme headphones,
+not their watches, so talking to the watch directly is not an option. That
+leaves two realistic outcomes:
+
+1. **The watch exposes the standard heart-rate service** (many watches do while
+   a workout/heart-rate screen is open). Install the app, tap **Scan nearby
+   Bluetooth devices**, and look for your watch in the list. A `<- HEART RATE`
+   marker next to it means the Watch (BLE) source will work.
+2. **It does not.** Then no amount of software on the phone can read it. Health
+   Connect only works if Realme Fit writes heart rate into it, which is a
+   separate setting and is frequently absent. A cheap standard BLE chest strap
+   (~15 EUR) solves it permanently and works with the same Watch (BLE) source.
+
+Either way you can confirm the game-side plumbing immediately with the Manual
+slider: if the HUD tracks the slider, the mod, the socket and `adb reverse` are
+all correct, and only the sensor is missing.
+
+### Setup
+
+1. Install `pulse-bridge-debug.apk` and open it.
+2. Grant the Bluetooth permissions it asks for.
+3. Pick a source at the top, then tap **Start service**.
+4. The status list should read `OK` for the permissions you need and
+   `OK - service on port 38217`.
+5. If you chose Health Connect, grant read access inside Health Connect itself
+   (App permissions -> pulse-bridge). That permission cannot be granted from a
+   normal Android dialog.
 
 ## 3. Connect phone to PC
 
@@ -152,8 +171,15 @@ This opens a TCP server on `127.0.0.1:38217` and pushes synthetic heart-rate val
   lives inside Health Connect, under App permissions → pulse-bridge. If
   `pulse-bridge` is not listed there, Health Connect has not picked up the app yet;
   reopen it after granting.
-- **`Last reading: none yet`** — the watch is not pushing data. Open Realme Fit,
-  force a sync, and confirm Health Connect shows recent heart-rate entries.
+- **App shows `--` with the Watch (BLE) source** — the status line under the
+  number says why: no permission, Bluetooth off, no device found, no heart-rate
+  service, or connected but silent. "No heart-rate service" means the watch does
+  not speak the standard profile and cannot be read without vendor support.
+- **Scan lists the watch without `<- HEART RATE`** — confirmed: the watch has no
+  standard profile. Use Health Connect or a standard BLE strap.
+- **Health Connect source shows `no heart-rate data`** — Realme Fit is not writing
+  heart rate there. Check Realme Fit's Health Connect sync setting and whether it
+  covers heart rate, not just steps and sleep.
 - **Sessions button not visible** — the mod first looks for the node IDs added by
   the `geode.node-ids` mod, then falls back to picking the outermost menu. Heavy
   UI mods can defeat both; check the Geode log for `no suitable menu found`.
