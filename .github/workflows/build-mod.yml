@@ -57,12 +57,12 @@ jobs:
           }
           echo "$cliDir" | Out-File -FilePath $env:GITHUB_PATH -Append
 
-      - name: Install Geode loader binaries (nightly) into SDK
+      - name: Install Geode loader binaries into SDK
         shell: pwsh
         env:
           GEODE_SDK: D:\geode-sdk
         run: |
-          & D:\geode-cli\geode.exe sdk install-binaries --nightly --sdk "$env:GEODE_SDK"
+          & D:\geode-cli\geode.exe sdk install-binaries
           if ($LASTEXITCODE -ne 0) { Write-Error "geode sdk install-binaries failed"; exit 1 }
 
       - name: Configure CMake
