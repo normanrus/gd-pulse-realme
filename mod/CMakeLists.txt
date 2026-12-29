@@ -24,9 +24,8 @@ if (NOT DEFINED ENV{GEODE_SDK})
     message(FATAL_ERROR "GEODE_SDK environment variable must be set to the Geode SDK path")
 endif()
 
-# Use the prebuilt nightly loader (downloaded by geode CLI) instead of building it
-# from source — way faster for CI and matches the binary format of stable releases.
-set(GEODE_LINK_NIGHTLY ON)
+# Link the prebuilt loader from the matching v3.4.0 release (bin/3.4.0/Geode.dll on Windows).
+# Do NOT set GEODE_LINK_NIGHTLY — that would redirect the lookup to bin/nightly/.
 
 # Bring in Geode SDK (provides geode-sdk target, cocos2d-x, etc.)
 add_subdirectory($ENV{GEODE_SDK} ${CMAKE_BINARY_DIR}/geode-sdk-build)
