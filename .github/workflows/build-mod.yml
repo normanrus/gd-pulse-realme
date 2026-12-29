@@ -62,8 +62,22 @@ jobs:
         env:
           GEODE_SDK: D:\geode-sdk
         run: |
-          & D:\geode-cli\geode.exe sdk install-binaries
-          if ($LASTEXITCODE -ne 0) { Write-Error "geode sdk install-binaries failed"; exit 1 }
+          # The geode CLI's install-binaries needs a local user profile we can't set up in CI,
+          # so we download the pre-built loader from the matching GitHub release and place it
+          # exactly where the SDK CMake expects it (bin/<version>/<platform-binary>).
+          $sdk = $env:GEODE_SDK
+          $version = (Get-Content "$sdk\VERSION").Trim()
+          $dst = "$sdk\bin\$version"
+          if (-not (Test-Path (Join-Path $dst "Geode.dll"))) {
+            New-Item -ItemType Directory -Force -Path $dst | Out-Null
+            $zip = "$env:RUNNER_TEMP\geode-win.zip"
+            Invoke-WebRequest -Uri "https://github.com/geode-sdk/geode/releases/download/v$version/geode-v$version-win.zip" -OutFile $zip -UseBasicParsing
+            Expand-Archive -Path $zip -DestinationPath $dst -Force
+            Write-Host "Installed Geode $version binaries to $dst"
+            Get-ChildItem $dst
+          } else {
+            Write-Host "Geode binaries already present at $dst"
+          }
 
       - name: Configure CMake
         shell: pwsh
