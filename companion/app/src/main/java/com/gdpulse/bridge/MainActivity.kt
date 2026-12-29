@@ -33,6 +33,7 @@ class MainActivity : Activity() {
     private lateinit var sourceView: TextView
     private lateinit var statusView: TextView
     private lateinit var scanView: TextView
+    private lateinit var scanBox: LinearLayout
     private lateinit var manualBox: LinearLayout
     private lateinit var manualLabel: TextView
     private lateinit var manualSlider: SeekBar
@@ -166,6 +167,11 @@ class MainActivity : Activity() {
             setOnClickListener { runDiagnostics() }
         })
 
+        scanBox = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        root.addView(scanBox)
+
         scanView = TextView(this).apply {
             textSize = 12f
             setTextColor(Color.GRAY)
@@ -229,11 +235,38 @@ class MainActivity : Activity() {
 
     private fun runDiagnostics() {
         requestBlePermissionsIfNeeded()
-        scanView.text = "Scanning for 10 seconds..."
+        scanBox.removeAllViews()
+        scanView.text = "Scanning for 12 seconds. Tap a device afterwards to find out what it is."
         diagnostics.start(
-            onUpdate = { list -> scanView.text = list.joinToString("\n").ifEmpty { "Scanning..." } },
-            onDone = { list -> scanView.text = list.joinToString("\n") },
+            onUpdate = { list -> showScanEntries(list) },
+            onDone = { list ->
+                showScanEntries(list)
+                if (list.isEmpty()) {
+                    scanView.text = "No Bluetooth devices found. Is the watch awake, and is " +
+                        "Realme Fit disconnected from it?"
+                }
+            },
         )
+    }
+
+    private fun showScanEntries(entries: List<BleScanEntry>) {
+        scanBox.removeAllViews()
+        for (e in entries) {
+            val label = buildString {
+                append(e.name ?: "unnamed device")
+                append("  ").append(e.address)
+                append("  ").append(e.rssi).append(" dBm")
+                if (e.advertisesHr) append("  <- HEART RATE")
+            }
+            scanBox.addView(Button(this).apply {
+                text = label
+                textSize = 11f
+                setOnClickListener {
+                    scanView.text = "Connecting to ${e.address}..."
+                    diagnostics.inspect(e.address) { result -> scanView.text = result }
+                }
+            })
+        }
     }
 
     private fun update() {

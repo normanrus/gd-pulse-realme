@@ -27,7 +27,6 @@ add_library(${PROJECT_NAME} SHARED
     src/PulseSession.cpp
     src/SessionStorage.cpp
     src/SessionListLayer.cpp
-    src/PulseGraphLayer.cpp
 )
 
 target_include_directories(${PROJECT_NAME} PRIVATE src)

@@ -13,53 +13,32 @@
 #include <Geode/modify/LevelInfoLayer.hpp>
 #include <Geode/modify/PauseLayer.hpp>
 #include <Geode/modify/PlayLayer.hpp>
-#include <Geode/ui/BasedButtonSprite.hpp>
+#include <Geode/binding/ButtonSprite.hpp>
 #include <cocos2d.h>
 
 using namespace geode::prelude;
 
 namespace gdPulse {
 
-// "GJ_heartOn_001.png" and "GJ_edit_btn_001.png" are not frames in the 2.2091
-// sheets, so creating a sprite from them yields an invisible node. This frame
-// ships with the game and is what the stats/leaderboard buttons use.
-static constexpr const char* kSessionIconFrame = "GJ_statsBtn_001.png";
-
-// Node IDs come from the separate geode.node-ids mod, which may not be
-// installed, so fall back to picking the menu with the most children on the
-// requested side of the screen.
-static cocos2d::CCMenu* findMenu(cocos2d::CCNode* parent, const char* id, bool rightSide) {
-    if (auto byID = typeinfo_cast<cocos2d::CCMenu*>(parent->getChildByID(id))) return byID;
-
-    cocos2d::CCMenu* best = nullptr;
-    float bestX = rightSide ? -1e9f : 1e9f;
-    for (auto* child : CCArrayExt<cocos2d::CCNode*>(parent->getChildren())) {
-        auto* menu = typeinfo_cast<cocos2d::CCMenu*>(child);
-        if (!menu || menu->getChildrenCount() < 2) continue;
-        float x = menu->getPositionX();
-        if (rightSide ? (x > bestX) : (x < bestX)) {
-            bestX = x;
-            best = menu;
-        }
-    }
-    return best;
-}
-
-static CCMenuItemSpriteExtra* createSessionButton(
-    cocos2d::CCObject* target, cocos2d::SEL_MenuHandler selector, CircleBaseSize size
+// The button lives in its own menu at a fixed corner of the screen. Node IDs
+// come from a separate mod that may be absent, and guessing at the game's menus
+// put the button in the wrong container twice, so neither is used any more.
+static void addSessionsButton(
+    cocos2d::CCNode* layer, cocos2d::CCObject* target,
+    cocos2d::SEL_MenuHandler selector, bool right
 ) {
-    auto icon = cocos2d::CCSprite::createWithSpriteFrameName(kSessionIconFrame);
-    cocos2d::CCNode* top = icon;
-    if (!top) {
-        // Last-ditch fallback so the button is at least clickable and visible.
-        auto label = cocos2d::CCLabelBMFont::create("HR", "bigFont.fnt");
-        label->setScale(0.5f);
-        top = label;
-    }
-    auto spr = CircleButtonSprite::create(top, CircleBaseColor::Pink, size);
+    auto win = cocos2d::CCDirector::get()->getWinSize();
+    auto spr = ButtonSprite::create("SESSIONS", "goldFont.fnt", "GJ_button_01.png", 0.5f);
     auto btn = CCMenuItemSpriteExtra::create(spr, target, selector);
     btn->setID("pulse-sessions-btn"_spr);
-    return btn;
+
+    auto menu = cocos2d::CCMenu::create();
+    menu->setPosition({0.f, 0.f});
+    menu->setContentSize(win);
+    menu->setID("pulse-sessions-menu"_spr);
+    btn->setPosition({right ? win.width - 62.f : 62.f, 28.f});
+    menu->addChild(btn);
+    layer->addChild(menu, 100);
 }
 
 class $modify(PlayLayerPulse, PlayLayer) {
@@ -164,21 +143,13 @@ class $modify(PlayLayerPulse, PlayLayer) {
     }
 };
 
-// Sessions button on the level page, next to the like/leaderboard buttons.
+// Sessions button on the level page, bottom-right corner.
 class $modify(LevelInfoLayerPulse, LevelInfoLayer) {
     bool init(GJGameLevel* level, bool challenge) {
         if (!LevelInfoLayer::init(level, challenge)) return false;
 
-        auto menu = findMenu(this, "left-side-menu", false);
-        if (!menu) {
-            log::warn("[pulse] no suitable menu found on LevelInfoLayer");
-            return true;
-        }
-
-        auto btn = createSessionButton(
-            this, menu_selector(LevelInfoLayerPulse::onPulseSessions), CircleBaseSize::Small);
-        menu->addChild(btn);
-        menu->updateLayout();
+        addSessionsButton(this, this,
+                          menu_selector(LevelInfoLayerPulse::onPulseSessions), true);
         return true;
     }
 
@@ -188,21 +159,13 @@ class $modify(LevelInfoLayerPulse, LevelInfoLayer) {
     }
 };
 
-// Sessions button in the pause menu, so history is reachable mid-run.
+// Sessions button in the pause menu, bottom-left corner, so history is reachable mid-run.
 class $modify(PauseLayerPulse, PauseLayer) {
     void customSetup() {
         PauseLayer::customSetup();
 
-        auto menu = findMenu(this, "right-button-menu", true);
-        if (!menu) {
-            log::warn("[pulse] no suitable menu found on PauseLayer");
-            return;
-        }
-
-        auto btn = createSessionButton(
-            this, menu_selector(PauseLayerPulse::onPulseSessions), CircleBaseSize::Small);
-        menu->addChild(btn);
-        menu->updateLayout();
+        addSessionsButton(this, this,
+                          menu_selector(PauseLayerPulse::onPulseSessions), false);
     }
 
     void onPulseSessions(CCObject*) {
