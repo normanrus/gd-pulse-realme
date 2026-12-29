@@ -6,20 +6,61 @@
 
 #include <Geode/Geode.hpp>
 #include <Geode/binding/GJGameLevel.hpp>
-#include <Geode/binding/MenuLayer.hpp>
+#include <Geode/binding/LevelInfoLayer.hpp>
 #include <Geode/binding/PauseLayer.hpp>
 #include <Geode/binding/PlayLayer.hpp>
 #include <Geode/loader/Mod.hpp>
-#include <Geode/modify/MenuLayer.hpp>
+#include <Geode/modify/LevelInfoLayer.hpp>
 #include <Geode/modify/PauseLayer.hpp>
 #include <Geode/modify/PlayLayer.hpp>
+#include <Geode/ui/BasedButtonSprite.hpp>
 #include <cocos2d.h>
 
 using namespace geode::prelude;
 
 namespace gdPulse {
 
-static void openSessionList(int levelID);
+// "GJ_heartOn_001.png" and "GJ_edit_btn_001.png" are not frames in the 2.2091
+// sheets, so creating a sprite from them yields an invisible node. This frame
+// ships with the game and is what the stats/leaderboard buttons use.
+static constexpr const char* kSessionIconFrame = "GJ_statsBtn_001.png";
+
+// Node IDs come from the separate geode.node-ids mod, which may not be
+// installed, so fall back to picking the menu with the most children on the
+// requested side of the screen.
+static cocos2d::CCMenu* findMenu(cocos2d::CCNode* parent, const char* id, bool rightSide) {
+    if (auto byID = typeinfo_cast<cocos2d::CCMenu*>(parent->getChildByID(id))) return byID;
+
+    cocos2d::CCMenu* best = nullptr;
+    float bestX = rightSide ? -1e9f : 1e9f;
+    for (auto* child : CCArrayExt<cocos2d::CCNode*>(parent->getChildren())) {
+        auto* menu = typeinfo_cast<cocos2d::CCMenu*>(child);
+        if (!menu || menu->getChildrenCount() < 2) continue;
+        float x = menu->getPositionX();
+        if (rightSide ? (x > bestX) : (x < bestX)) {
+            bestX = x;
+            best = menu;
+        }
+    }
+    return best;
+}
+
+static CCMenuItemSpriteExtra* createSessionButton(
+    cocos2d::CCObject* target, cocos2d::SEL_MenuHandler selector, CircleBaseSize size
+) {
+    auto icon = cocos2d::CCSprite::createWithSpriteFrameName(kSessionIconFrame);
+    cocos2d::CCNode* top = icon;
+    if (!top) {
+        // Last-ditch fallback so the button is at least clickable and visible.
+        auto label = cocos2d::CCLabelBMFont::create("HR", "bigFont.fnt");
+        label->setScale(0.5f);
+        top = label;
+    }
+    auto spr = CircleButtonSprite::create(top, CircleBaseColor::Pink, size);
+    auto btn = CCMenuItemSpriteExtra::create(spr, target, selector);
+    btn->setID("pulse-sessions-btn"_spr);
+    return btn;
+}
 
 class $modify(PlayLayerPulse, PlayLayer) {
     struct Fields {
@@ -32,10 +73,8 @@ class $modify(PlayLayerPulse, PlayLayer) {
         if (!PlayLayer::init(level, dontCreateObjects)) return false;
         if (!level) return true;
 
-        bool isPlatformer = level->isPlatformer();
-        bool practice = m_isPracticeMode;
         bool showInPractice = Mod::get()->getSettingValue<bool>("showInPractice");
-        bool enabled = !isPlatformer && (!practice || showInPractice);
+        bool enabled = !level->isPlatformer() && (!m_isPracticeMode || showInPractice);
 
         auto fields = m_fields.self();
         fields->ticking = enabled;
@@ -45,8 +84,7 @@ class $modify(PlayLayerPulse, PlayLayer) {
                 static_cast<int>(level->m_levelID), level->m_levelName, 0);
 
             if (fields->hud == nullptr) {
-                auto hud = PulseHUD::create();
-                if (hud) {
+                if (auto hud = PulseHUD::create()) {
                     hud->setZOrder(9999);
                     this->addChild(hud);
                     fields->hud = hud;
@@ -100,7 +138,7 @@ class $modify(PlayLayerPulse, PlayLayer) {
         auto fields = m_fields.self();
         if (fields->ticking && PulseSession::get().hasOpenSession()) {
             PulseSession::get().onLevelExit();
-            auto& data = PulseSession::get().current();
+            const auto& data = PulseSession::get().current();
             if (!data.attempts.empty()) {
                 if (!SessionStorage::get().save(data, 20)) {
                     log::warn("[pulse] failed to save session");
@@ -121,89 +159,60 @@ class $modify(PlayLayerPulse, PlayLayer) {
         auto fields = m_fields.self();
         if (!fields->ticking || !PulseSession::get().hasOpenSession()) return;
 
-        int curPct = static_cast<int>(getCurrentPercent());
         auto reading = PulseClient::get().latest();
-        PulseSession::get().onTick(curPct, reading.bpm);
+        PulseSession::get().onTick(static_cast<int>(getCurrentPercent()), reading.bpm);
     }
 };
 
+// Sessions button on the level page, next to the like/leaderboard buttons.
+class $modify(LevelInfoLayerPulse, LevelInfoLayer) {
+    bool init(GJGameLevel* level, bool challenge) {
+        if (!LevelInfoLayer::init(level, challenge)) return false;
+
+        auto menu = findMenu(this, "left-side-menu", false);
+        if (!menu) {
+            log::warn("[pulse] no suitable menu found on LevelInfoLayer");
+            return true;
+        }
+
+        auto btn = createSessionButton(
+            this, menu_selector(LevelInfoLayerPulse::onPulseSessions), CircleBaseSize::Small);
+        menu->addChild(btn);
+        menu->updateLayout();
+        return true;
+    }
+
+    void onPulseSessions(CCObject*) {
+        int levelID = m_level ? static_cast<int>(m_level->m_levelID) : 0;
+        if (auto popup = SessionListPopup::create(levelID)) popup->show();
+    }
+};
+
+// Sessions button in the pause menu, so history is reachable mid-run.
 class $modify(PauseLayerPulse, PauseLayer) {
     void customSetup() {
         PauseLayer::customSetup();
 
-        cocos2d::CCMenu* targetMenu = nullptr;
-        float maxX = -1e9f;
-        for (auto* child : CCArrayExt<cocos2d::CCNode*>(this->getChildren())) {
-            auto* menu = typeinfo_cast<cocos2d::CCMenu*>(child);
-            if (!menu || menu->getChildrenCount() < 2) continue;
-            float cx = menu->getPositionX();
-            if (cx > maxX) {
-                maxX = cx;
-                targetMenu = menu;
-            }
-        }
-        if (!targetMenu) {
-            log::warn("[pulse] could not find pause-layer other-menu");
+        auto menu = findMenu(this, "right-button-menu", true);
+        if (!menu) {
+            log::warn("[pulse] no suitable menu found on PauseLayer");
             return;
         }
 
-        auto sprite = cocos2d::CCSprite::createWithSpriteFrameName("GJ_edit_btn_001.png");
-        if (!sprite) sprite = cocos2d::CCSprite::create();
-
-        auto btn = CCMenuItemSpriteExtra::create(
-            sprite, this, menu_selector(PauseLayerPulse::onSessions));
-        btn->setScale(0.6f);
-        btn->setID("pulse-sessions-btn"_spr);
-        targetMenu->addChild(btn);
-        targetMenu->updateLayout();
+        auto btn = createSessionButton(
+            this, menu_selector(PauseLayerPulse::onPulseSessions), CircleBaseSize::Small);
+        menu->addChild(btn);
+        menu->updateLayout();
     }
 
-    void onSessions(CCObject*) {
+    void onPulseSessions(CCObject*) {
         int levelID = 0;
         if (auto* play = PlayLayer::get()) {
             if (play->m_level) levelID = static_cast<int>(play->m_level->m_levelID);
         }
-        openSessionList(levelID);
+        if (auto popup = SessionListPopup::create(levelID)) popup->show();
     }
 };
-
-class $modify(MenuLayerPulse, MenuLayer) {
-    bool init() {
-        if (!MenuLayer::init()) return false;
-
-        auto winSize = cocos2d::CCDirector::sharedDirector()->getWinSize();
-        auto btnMenu = CCMenu::create();
-        btnMenu->setPosition({0, 0});
-
-        auto sprite = cocos2d::CCSprite::createWithSpriteFrameName("GJ_heartOn_001.png");
-        if (!sprite) sprite = cocos2d::CCSprite::createWithSpriteFrameName("GJ_heartOff_001.png");
-        if (!sprite) sprite = cocos2d::CCSprite::create();
-
-        auto btn = CCMenuItemSpriteExtra::create(
-            sprite, this, menu_selector(MenuLayerPulse::onAllSessions));
-        btn->setScale(0.6f);
-        btn->setPosition({winSize.width - 26, 24});
-        btn->setID("pulse-sessions-all-btn"_spr);
-        btnMenu->addChild(btn);
-        this->addChild(btnMenu, 100);
-
-        return true;
-    }
-
-    void onAllSessions(CCObject*) { openSessionList(0); }
-};
-
-static void openSessionList(int levelID) {
-    auto scene = cocos2d::CCScene::create();
-    auto layer = SessionListLayer::create(levelID);
-    if (!layer) {
-        log::error("[pulse] failed to create SessionListLayer");
-        return;
-    }
-    scene->addChild(layer);
-    auto trans = cocos2d::CCTransitionFade::create(0.3f, scene);
-    cocos2d::CCDirector::sharedDirector()->replaceScene(trans);
-}
 
 }  // namespace gdPulse
 

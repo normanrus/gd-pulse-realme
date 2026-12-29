@@ -39,7 +39,6 @@ class PulseBridgeService : Service() {
 
     private val running = AtomicBoolean(false)
     private val latestBpm = AtomicInteger(-1)
-    private val clientCount = AtomicInteger(0)
 
     private var serverSocket: ServerSocket? = null
     private var acceptThread: Thread? = null
@@ -66,6 +65,7 @@ class PulseBridgeService : Service() {
         startServer(port)
         startPollLoop(pollMs)
         startBroadcastLoop()
+        isRunning = true
 
         Log.i(TAG, "service started on port $port, poll $pollHz Hz")
         return START_STICKY
@@ -73,6 +73,9 @@ class PulseBridgeService : Service() {
 
     override fun onDestroy() {
         running.set(false)
+        isRunning = false
+        lastBpm = -1
+        clientCount = 0
         try { serverSocket?.close() } catch (_: IOException) {}
         acceptThread?.interrupt()
         pollThread?.interrupt()
@@ -106,7 +109,8 @@ class PulseBridgeService : Service() {
                 try {
                     val client = sock.accept()
                     synchronized(clientsMu) { clients.add(client) }
-                    clientCount.set(clients.size)
+                    clientCount = clients.size
+                    updateNotification()
                 } catch (e: IOException) {
                     if (running.get()) Log.w(TAG, "accept failed: ${e.message}")
                     break
@@ -140,7 +144,11 @@ class PulseBridgeService : Service() {
                     if (rec != null) {
                         val sample = rec.samples.maxByOrNull { it.time } ?: rec.samples.first()
                         val bpm = sample.beatsPerMinute.toInt()
-                        if (bpm in 20..260) latestBpm.set(bpm)
+                        if (bpm in 20..260) {
+                            latestBpm.set(bpm)
+                            lastBpm = bpm
+                            updateNotification()
+                        }
                     }
                 } catch (e: Throwable) {
                     Log.w(TAG, "Health Connect read failed: ${e.message}")
@@ -177,7 +185,7 @@ class PulseBridgeService : Service() {
                                 try { c.close() } catch (_: IOException) {}
                                 clients.remove(c)
                             }
-                            clientCount.set(clients.size)
+                            clientCount = clients.size
                         }
                     }
                     lastSent = bpm
@@ -201,24 +209,35 @@ class PulseBridgeService : Service() {
             ).apply { description = "Heart rate forwarding service" }
             nm.createNotificationChannel(ch)
         }
-        val pi = PendingIntent.getActivity(
-            this, 0,
-            Intent(this, MainActivity::class.java),
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-        )
-        val notif: Notification = Notification.Builder(this, CHANNEL_ID)
-            .setContentTitle("pulse-bridge")
-            .setContentText("forwarding heart rate → 127.0.0.1:38217 (0 clients)")
-            .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
-            .setContentIntent(pi)
-            .setOngoing(true)
-            .build()
 
+        val notif = buildNotification()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             startForeground(NOTIF_ID, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_HEALTH)
         } else {
             startForeground(NOTIF_ID, notif)
         }
+    }
+
+    private fun buildNotification(): Notification {
+        val pi = PendingIntent.getActivity(
+            this, 0,
+            Intent(this, MainActivity::class.java),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        val bpmText = if (lastBpm > 0) "$lastBpm bpm" else "waiting for data"
+        return Notification.Builder(this, CHANNEL_ID)
+            .setContentTitle("pulse-bridge")
+            .setContentText("$bpmText - $clientCount client(s) on port 38217")
+            .setSmallIcon(android.R.drawable.ic_menu_compass)
+            .setContentIntent(pi)
+            .setOngoing(true)
+            .build()
+    }
+
+    private fun updateNotification() {
+        if (!isRunning) return
+        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        nm.notify(NOTIF_ID, buildNotification())
     }
 
     companion object {
@@ -227,5 +246,10 @@ class PulseBridgeService : Service() {
         private const val NOTIF_ID = 0x5055 // "PU" in ASCII — unique to this service
         const val EXTRA_PORT = "port"
         const val EXTRA_POLL_HZ = "pollHz"
+
+        // Read by MainActivity to render the status screen.
+        @Volatile var isRunning: Boolean = false; private set
+        @Volatile var lastBpm: Int = -1; private set
+        @Volatile var clientCount: Int = 0; private set
     }
 }

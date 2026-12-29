@@ -1,26 +1,29 @@
 #pragma once
 
 #include "PulseSession.h"
+
+#include <Geode/ui/Popup.hpp>
 #include <Geode/ui/ScrollLayer.hpp>
-#include <cocos2d.h>
+
+#include <vector>
 
 namespace gdPulse {
 
-// List of recent sessions across all levels. Click an item to open the graph.
-class SessionListLayer : public cocos2d::CCLayer {
+// Popup listing stored sessions. Clicking a row opens the graph for it.
+// A popup (rather than a scene) keeps the layer underneath alive, so closing
+// it returns to the pause menu / level page instead of an empty scene.
+class SessionListPopup : public geode::Popup {
 public:
-    static SessionListLayer* create(int levelID = 0);  // 0 = all levels
+    static SessionListPopup* create(int levelID = 0);  // 0 = all levels
+
+protected:
     bool init(int levelID);
 
 private:
-    void buildUI(int levelID);
-    void onBack(cocos2d::CCObject*);
-    void onSession(cocos2d::CCObject*);  // menu callback (per-row)
-    void setSessions(std::vector<PulseSessionData> list);
+    void buildList();
+    void onSession(cocos2d::CCObject* sender);
 
     std::vector<PulseSessionData> m_list;
-    cocos2d::CCMenu* m_listMenu = nullptr;
-    cocos2d::CCLabelBMFont* m_titleLabel = nullptr;
     int m_targetLevelID = 0;
 };
 
