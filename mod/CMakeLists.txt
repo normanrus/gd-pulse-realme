@@ -16,8 +16,11 @@ add_library(${PROJECT_NAME} SHARED
 
 target_include_directories(${PROJECT_NAME} PRIVATE src)
 
+# Note: target_link_libraries calls for this target must all use the same
+# signature style — Geode's setup_geode_mod() uses the plain form
+# (target_link_libraries(${name} geode-sdk)), so we use plain form here too.
 if (WIN32)
-    target_link_libraries(${PROJECT_NAME} PRIVATE ws2_32 wininet)
+    target_link_libraries(${PROJECT_NAME} ws2_32 wininet)
 endif()
 
 if (NOT DEFINED ENV{GEODE_SDK})
