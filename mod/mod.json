@@ -4,6 +4,7 @@
     "win": "2.2091"
   },
   "id": "gd.pulse.realme",
+  "version": "1.0.0",
   "name": "GD Pulse (Realme Fit)",
   "developer": "you",
   "description": "Shows live heart rate from Realme Watch S100 (via the pulse-bridge Android companion). Tracks BPM per attempt by progress percent and stores sessions per level. See README.",
