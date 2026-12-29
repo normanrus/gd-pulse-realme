@@ -61,7 +61,7 @@ bool PulseHUD::init() {
     // Status line below BPM ("no signal" when offline; pulsing dot when live).
     m_statusLabel = cocos2d::CCLabelBMFont::create("", "chatFont.fnt");
     m_statusLabel->setScale(0.7f);
-    m_statusLabel->setColor({200, 200, 200, 255});
+    m_statusLabel->setColor({200, 200, 200});
     m_statusLabel->setAnchorPoint({1, 0});
     m_statusLabel->setPosition({winSize.width - pad, winSize.height - topMargin - fontSize - 2});
     this->addChild(m_statusLabel, 10);

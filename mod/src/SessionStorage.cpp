@@ -1,11 +1,14 @@
 #include "SessionStorage.h"
 
+#include <Geode/loader/Log.hpp>
+#include <Geode/loader/Mod.hpp>
+
 #include <algorithm>
 #include <cstdio>
 #include <fstream>
-#include <Geode/loader/Mod.hpp>
-#include <Geode/loader/Log.hpp>
 #include <sstream>
+
+using namespace geode::prelude;
 
 namespace gdPulse {
 
@@ -15,7 +18,7 @@ SessionStorage& SessionStorage::get() {
 }
 
 std::filesystem::path SessionStorage::sessionsDir() const {
-    auto dir = geode::Mod::get()->getSaveDir() / "sessions";
+    auto dir = Mod::get()->getSaveDir().toStdPath().unwrapOrDefault() / "sessions";
     std::error_code ec;
     std::filesystem::create_directories(dir, ec);
     return dir;

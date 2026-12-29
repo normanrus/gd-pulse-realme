@@ -105,7 +105,7 @@ void SessionListLayer::buildUI(int levelID) {
         auto row = cocos2d::CCLabelBMFont::create(label, "chatFont.fnt");
         row->setScale(0.6f);
         row->setAnchorPoint({0, 0.5f});
-        row->setColor({230, 230, 240, 255});
+        row->setColor({230, 230, 240});
 
         auto item = CCMenuItemSpriteExtra::create(row, this, menu_selector(SessionListLayer::onSession));
         item->setTag(i);

@@ -128,8 +128,8 @@ class $modify(PlayLayerPulse, PlayLayer) {
 };
 
 class $modify(PauseLayerPulse, PauseLayer) {
-    bool init(bool unfocused) {
-        if (!PauseLayer::init(unfocused)) return false;
+    void customSetup() {
+        PauseLayer::customSetup();
 
         cocos2d::CCMenu* targetMenu = nullptr;
         float maxX = -1e9f;
@@ -144,7 +144,7 @@ class $modify(PauseLayerPulse, PauseLayer) {
         }
         if (!targetMenu) {
             log::warn("[pulse] could not find pause-layer other-menu");
-            return true;
+            return;
         }
 
         auto sprite = cocos2d::CCSprite::createWithSpriteFrameName("GJ_edit_btn_001.png");
@@ -156,7 +156,6 @@ class $modify(PauseLayerPulse, PauseLayer) {
         btn->setID("pulse-sessions-btn"_spr);
         targetMenu->addChild(btn);
         targetMenu->updateLayout();
-        return true;
     }
 
     void onSessions(CCObject*) {
