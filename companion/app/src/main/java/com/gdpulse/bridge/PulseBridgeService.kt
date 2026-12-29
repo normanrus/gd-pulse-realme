@@ -11,43 +11,31 @@ import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 import android.util.Log
-import androidx.health.connect.client.HealthConnectClient
-import androidx.health.connect.client.records.HeartRateRecord
-import androidx.health.connect.client.request.ReadRecordsRequest
-import androidx.health.connect.client.time.TimeRangeFilter
-import kotlinx.coroutines.runBlocking
 import java.io.IOException
 import java.io.OutputStream
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
-import java.time.Instant
-import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicInteger
 
 /**
- * Foreground service that:
- *  1) Reads the latest heart-rate sample from Health Connect every pollHz seconds.
- *  2) Opens a TCP server on 0.0.0.0:38217.
- *  3) Sends one line per sample to each connected client:
- *        bpm=<int>;ts=<unix_ms>\n
+ * TCP transport. Listens on port 38217 and pushes whatever the active
+ * [BpmSource] published to [BpmBus]:
+ *
+ *     bpm=<int>;ts=<unix_ms>\n
  *
  * Mod-side protocol reference: see mod/src/PulseClient.cpp.
  */
 class PulseBridgeService : Service() {
 
     private val running = AtomicBoolean(false)
-    private val latestBpm = AtomicInteger(-1)
 
     private var serverSocket: ServerSocket? = null
     private var acceptThread: Thread? = null
-    private var pollThread: Thread? = null
     private var broadcastThread: Thread? = null
+    private var source: BpmSource? = null
     private val clients = mutableListOf<Socket>()
     private val clientsMu = Any()
-
-    private val executor = Executors.newSingleThreadExecutor()
 
     override fun onCreate() {
         super.onCreate()
@@ -55,49 +43,66 @@ class PulseBridgeService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (running.get()) return START_STICKY
+        val requested = intent?.getStringExtra(EXTRA_SOURCE) ?: SOURCE_MANUAL
+        val port = intent?.getIntExtra(EXTRA_PORT, DEFAULT_PORT) ?: DEFAULT_PORT
+        val pollHz = intent?.getIntExtra(EXTRA_POLL_HZ, 2) ?: 2
+
+        if (running.get()) {
+            // Source switch while the service is already up.
+            if (requested != activeSource) selectSource(requested, pollHz)
+            return START_STICKY
+        }
         running.set(true)
 
-        val port = intent?.getIntExtra(EXTRA_PORT, 38217) ?: 38217
-        val pollHz = intent?.getIntExtra(EXTRA_POLL_HZ, 2) ?: 2
-        val pollMs = (1000L / pollHz.coerceIn(1, 10)).coerceAtLeast(100L)
-
         startServer(port)
-        startPollLoop(pollMs)
+        selectSource(requested, pollHz)
         startBroadcastLoop()
         isRunning = true
 
-        Log.i(TAG, "service started on port $port, poll $pollHz Hz")
+        Log.i(TAG, "service started on port $port, source $requested")
         return START_STICKY
+    }
+
+    private fun selectSource(name: String, pollHz: Int) {
+        source?.stop()
+        val pollMs = (1000L / pollHz.coerceIn(1, 10)).coerceAtLeast(100L)
+        source = when (name) {
+            SOURCE_BLE -> BleHrSource(this)
+            SOURCE_HEALTH_CONNECT -> HealthConnectSource(this, pollMs)
+            else -> ManualSource()
+        }
+        activeSource = name
+        source?.start()
+        updateNotification()
     }
 
     override fun onDestroy() {
         running.set(false)
-        isRunning = false
-        lastBpm = -1
-        clientCount = 0
-        try { serverSocket?.close() } catch (_: IOException) {}
+        source?.stop()
+        source = null
+        try {
+            serverSocket?.close()
+        } catch (_: IOException) {
+        }
         acceptThread?.interrupt()
-        pollThread?.interrupt()
         broadcastThread?.interrupt()
         synchronized(clientsMu) {
-            for (c in clients) try { c.close() } catch (_: IOException) {}
+            for (c in clients) try {
+                c.close()
+            } catch (_: IOException) {
+            }
             clients.clear()
         }
-        executor.shutdownNow()
+        isRunning = false
+        clientCount = 0
         super.onDestroy()
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
-    // ------------------------------------------------------------------
-    // TCP server
-    // ------------------------------------------------------------------
-
     private fun startServer(port: Int) {
         try {
-            val sock = ServerSocket(port, 8, InetAddress.getByName("0.0.0.0"))
-            serverSocket = sock
+            serverSocket = ServerSocket(port, 8, InetAddress.getByName("0.0.0.0"))
         } catch (e: IOException) {
             Log.e(TAG, "could not bind port $port: ${e.message}")
             stopSelf()
@@ -111,6 +116,7 @@ class PulseBridgeService : Service() {
                     synchronized(clientsMu) { clients.add(client) }
                     clientCount = clients.size
                     updateNotification()
+                    Log.i(TAG, "client connected (${clientCount} total)")
                 } catch (e: IOException) {
                     if (running.get()) Log.w(TAG, "accept failed: ${e.message}")
                     break
@@ -119,56 +125,21 @@ class PulseBridgeService : Service() {
         }, "pulse-accept").apply { isDaemon = true; start() }
     }
 
-    // ------------------------------------------------------------------
-    // HR polling
-    // ------------------------------------------------------------------
-
-    private fun startPollLoop(pollMs: Long) {
-        pollThread = Thread({
-            while (running.get() && !Thread.currentThread().isInterrupted) {
-                try {
-                    val client = HealthConnectClient.getOrCreate(this@PulseBridgeService)
-                    val now = Instant.now()
-                    // Reified type parameter — the readRecords<HeartRateRecord>() builder
-                    // needs `limit` which the 1.1.0-alpha07 API exposes differently.
-                    val resp = runBlocking {
-                        client.readRecords(
-                            ReadRecordsRequest(
-                                recordType = HeartRateRecord::class,
-                                timeRangeFilter = TimeRangeFilter.before(now),
-                                ascendingOrder = false,
-                            )
-                        )
-                    }
-                    val rec = resp.records.firstOrNull()
-                    if (rec != null) {
-                        val sample = rec.samples.maxByOrNull { it.time } ?: rec.samples.first()
-                        val bpm = sample.beatsPerMinute.toInt()
-                        if (bpm in 20..260) {
-                            latestBpm.set(bpm)
-                            lastBpm = bpm
-                            updateNotification()
-                        }
-                    }
-                } catch (e: Throwable) {
-                    Log.w(TAG, "Health Connect read failed: ${e.message}")
-                }
-                try { Thread.sleep(pollMs) } catch (_: InterruptedException) { break }
-            }
-        }, "pulse-poll").apply { isDaemon = true; start() }
-    }
-
-    // ------------------------------------------------------------------
-    // Broadcast
-    // ------------------------------------------------------------------
-
+    /**
+     * Repeats the current value once a second even when it has not changed, so
+     * the mod can tell "still 72 bpm" from "companion died".
+     */
     private fun startBroadcastLoop() {
         broadcastThread = Thread({
             var lastSent = -1
+            var lastSentAt = 0L
             while (running.get() && !Thread.currentThread().isInterrupted) {
-                val bpm = latestBpm.get()
-                if (bpm != lastSent && bpm > 0) {
-                    val msg = "bpm=$bpm;ts=${System.currentTimeMillis()}\n".toByteArray()
+                val bpm = BpmBus.bpm
+                val now = System.currentTimeMillis()
+                val changed = bpm != lastSent
+                val heartbeatDue = now - lastSentAt > 1000L
+                if (bpm > 0 && (changed || heartbeatDue)) {
+                    val msg = "bpm=$bpm;ts=$now\n".toByteArray()
                     val dead = mutableListOf<Socket>()
                     synchronized(clientsMu) {
                         for (c in clients) {
@@ -182,34 +153,35 @@ class PulseBridgeService : Service() {
                         }
                         if (dead.isNotEmpty()) {
                             for (c in dead) {
-                                try { c.close() } catch (_: IOException) {}
+                                try {
+                                    c.close()
+                                } catch (_: IOException) {
+                                }
                                 clients.remove(c)
                             }
                             clientCount = clients.size
                         }
                     }
                     lastSent = bpm
+                    lastSentAt = now
                 }
-                try { Thread.sleep(500) } catch (_: InterruptedException) { break }
+                try {
+                    Thread.sleep(250)
+                } catch (_: InterruptedException) {
+                    break
+                }
             }
         }, "pulse-broadcast").apply { isDaemon = true; start() }
     }
-
-    // ------------------------------------------------------------------
-    // Foreground notification
-    // ------------------------------------------------------------------
 
     private fun startForegroundCompat() {
         val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val ch = NotificationChannel(
-                CHANNEL_ID,
-                "pulse-bridge",
-                NotificationManager.IMPORTANCE_LOW,
+                CHANNEL_ID, "pulse-bridge", NotificationManager.IMPORTANCE_LOW,
             ).apply { description = "Heart rate forwarding service" }
             nm.createNotificationChannel(ch)
         }
-
         val notif = buildNotification()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             startForeground(NOTIF_ID, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_HEALTH)
@@ -220,14 +192,13 @@ class PulseBridgeService : Service() {
 
     private fun buildNotification(): Notification {
         val pi = PendingIntent.getActivity(
-            this, 0,
-            Intent(this, MainActivity::class.java),
+            this, 0, Intent(this, MainActivity::class.java),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        val bpmText = if (lastBpm > 0) "$lastBpm bpm" else "waiting for data"
+        val bpmText = if (BpmBus.bpm > 0) "${BpmBus.bpm} bpm" else "waiting for data"
         return Notification.Builder(this, CHANNEL_ID)
             .setContentTitle("pulse-bridge")
-            .setContentText("$bpmText - $clientCount client(s) on port 38217")
+            .setContentText("$bpmText from ${BpmBus.sourceLabel} - $clientCount client(s)")
             .setSmallIcon(android.R.drawable.ic_menu_compass)
             .setContentIntent(pi)
             .setOngoing(true)
@@ -235,21 +206,29 @@ class PulseBridgeService : Service() {
     }
 
     private fun updateNotification() {
-        if (!isRunning) return
+        if (!isRunning && !running.get()) return
         val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        nm.notify(NOTIF_ID, buildNotification())
+        try {
+            nm.notify(NOTIF_ID, buildNotification())
+        } catch (_: Throwable) {
+        }
     }
 
     companion object {
         private const val TAG = "pulse-bridge"
         private const val CHANNEL_ID = "pulse-bridge-running"
-        private const val NOTIF_ID = 0x5055 // "PU" in ASCII — unique to this service
+        private const val NOTIF_ID = 0x5055 // "PU" in ASCII - unique to this service
+
+        const val DEFAULT_PORT = 38217
         const val EXTRA_PORT = "port"
         const val EXTRA_POLL_HZ = "pollHz"
+        const val EXTRA_SOURCE = "source"
+        const val SOURCE_BLE = "ble"
+        const val SOURCE_HEALTH_CONNECT = "healthconnect"
+        const val SOURCE_MANUAL = "manual"
 
-        // Read by MainActivity to render the status screen.
         @Volatile var isRunning: Boolean = false; private set
-        @Volatile var lastBpm: Int = -1; private set
         @Volatile var clientCount: Int = 0; private set
+        @Volatile var activeSource: String = SOURCE_MANUAL; private set
     }
 }
