@@ -8,7 +8,6 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
-import android.net.ConnectivityManager
 import android.os.Build
 import android.os.IBinder
 import android.util.Log
@@ -16,6 +15,7 @@ import androidx.health.connect.client.HealthConnectClient
 import androidx.health.connect.client.records.HeartRateRecord
 import androidx.health.connect.client.request.ReadRecordsRequest
 import androidx.health.connect.client.time.TimeRangeFilter
+import kotlinx.coroutines.runBlocking
 import java.io.IOException
 import java.io.OutputStream
 import java.net.InetAddress
@@ -125,13 +125,17 @@ class PulseBridgeService : Service() {
                 try {
                     val client = HealthConnectClient.getOrCreate(this@PulseBridgeService)
                     val now = Instant.now()
-                    val req = ReadRecordsRequest(
-                        recordType = HeartRateRecord::class,
-                        timeRangeFilter = TimeRangeFilter.before(now),
-                        ascendingOrder = false,
-                        limit = 1,
-                    )
-                    val resp = client.readRecords(req)
+                    // Reified type parameter — the readRecords<HeartRateRecord>() builder
+                    // needs `limit` which the 1.1.0-alpha07 API exposes differently.
+                    val resp = runBlocking {
+                        client.readRecords(
+                            ReadRecordsRequest(
+                                recordType = HeartRateRecord::class,
+                                timeRangeFilter = TimeRangeFilter.before(now),
+                                ascendingOrder = false,
+                            )
+                        )
+                    }
                     val rec = resp.records.firstOrNull()
                     if (rec != null) {
                         val sample = rec.samples.maxByOrNull { it.time } ?: rec.samples.first()
@@ -220,7 +224,7 @@ class PulseBridgeService : Service() {
     companion object {
         private const val TAG = "pulse-bridge"
         private const val CHANNEL_ID = "pulse-bridge-running"
-        private const val NOTIF_ID = 0xBPM
+        private const val NOTIF_ID = 0x5055 // "PU" in ASCII — unique to this service
         const val EXTRA_PORT = "port"
         const val EXTRA_POLL_HZ = "pollHz"
     }
