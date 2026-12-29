@@ -52,7 +52,7 @@ bool PulseGraphLayer::init(const PulseSessionData& s) {
 
     // Back button
     auto backMenu = cocos2d::CCMenu::create();
-    auto backBtn = cocos2d::CCMenuItemSpriteExtra::create(
+    auto backBtn = CCMenuItemSpriteExtra::create(
         cocos2d::CCSprite::createWithSpriteFrameName("GJ_arrow_01_001.png"),
         this,
         menu_selector(PulseGraphLayer::onBack)

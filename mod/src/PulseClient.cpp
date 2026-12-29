@@ -1,16 +1,25 @@
+#ifdef _WIN32
+#    ifndef WIN32_LEAN_AND_MEAN
+#        define WIN32_LEAN_AND_MEAN
+#    endif
+// Must precede any header that pulls in <windows.h>: winsock2.h defines
+// _WINSOCKAPI_ so a later windows.h won't drag in the conflicting winsock 1.
+#    include <winsock2.h>
+#    include <ws2tcpip.h>
+#endif
+
 #include "PulseClient.h"
 
+#include <Geode/loader/Log.hpp>
 #include <cstring>
-#include <geode/loader/Log.hpp>
 #include <sstream>
 
 #ifdef GEODE_IS_WINDOWS
-#    include <winsock2.h>
-#    include <ws2tcpip.h>
 #    pragma comment(lib, "ws2_32.lib")
 using SocketType = SOCKET;
 static constexpr SocketType kInvalidSocket = INVALID_SOCKET;
 static constexpr int kSocketError = SOCKET_ERROR;
+using SockLenType = int;
 #    define CLOSESOCK closesocket
 #    define SOCKERR() (WSAGetLastError())
 #else
@@ -22,6 +31,7 @@ static constexpr int kSocketError = SOCKET_ERROR;
 using SocketType = int;
 static constexpr SocketType kInvalidSocket = -1;
 static constexpr int kSocketError = -1;
+using SockLenType = socklen_t;
 #    define CLOSESOCK ::close
 #    define SOCKERR() (errno)
 #endif
@@ -46,9 +56,9 @@ void PulseClient::stop() {
 }
 
 void PulseClient::closeSocket() {
-    if (m_socket != kInvalidSocket) {
+    if (m_socket != static_cast<intptr_t>(kInvalidSocket)) {
         CLOSESOCK((SocketType)m_socket);
-        m_socket = kInvalidSocket;
+        m_socket = static_cast<intptr_t>(kInvalidSocket);
     }
     m_connected.store(false, std::memory_order_relaxed);
 }
@@ -97,7 +107,7 @@ bool PulseClient::connectOnce() {
 
     int rc = ::connect(s, (sockaddr*)&addr, sizeof(addr));
 #ifdef GEODE_IS_WINDOWS
-    if (rc == SOCK_ERROR && SOCKERR() != WSAEWOULDBLOCK) {
+    if (rc == kSocketError && SOCKERR() != WSAEWOULDBLOCK) {
         CLOSESOCK(s);
         return false;
     }
@@ -113,7 +123,7 @@ bool PulseClient::connectOnce() {
     FD_ZERO(&wf);
     FD_SET(s, &wf);
     timeval tv{0, 500 * 1000};
-    rc = select((int)s + 1, nullptr, &wf, nullptr, &tv);
+    rc = select(static_cast<int>(s) + 1, nullptr, &wf, nullptr, &tv);
     if (rc <= 0) {
         CLOSESOCK(s);
         return false;
@@ -121,8 +131,8 @@ bool PulseClient::connectOnce() {
 
     // Confirm the connection actually completed (no error pending)
     int so_err = 0;
-    socklen_t len = sizeof(so_err);
-    getsockopt(s, SOL_SOCKET, SO_ERROR, (char*)&so_err, &len);
+    SockLenType len = sizeof(so_err);
+    getsockopt(s, SOL_SOCKET, SO_ERROR, reinterpret_cast<char*>(&so_err), &len);
     if (so_err != 0) {
         CLOSESOCK(s);
         return false;
@@ -150,7 +160,7 @@ void PulseClient::threadMain() {
     auto backoff = 500ms;
 
     while (m_running.load(std::memory_order_acquire)) {
-        if (m_socket == kInvalidSocket) {
+        if (m_socket == static_cast<intptr_t>(kInvalidSocket)) {
             if (!connectOnce()) {
                 // mark as disconnected and clear stale reading
                 m_connected.store(false, std::memory_order_release);
@@ -168,7 +178,7 @@ void PulseClient::threadMain() {
 
         // recv up to 512 bytes per call (lines are tiny).
         char tmp[512];
-        int n = ::recv((SocketType)m_socket, tmp, sizeof(tmp), 0);
+        int n = static_cast<int>(::recv((SocketType)m_socket, tmp, sizeof(tmp), 0));
         if (n <= 0) {
             // disconnected
             closeSocket();

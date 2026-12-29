@@ -13,19 +13,13 @@
 #include <Geode/modify/MenuLayer.hpp>
 #include <Geode/modify/PauseLayer.hpp>
 #include <Geode/modify/PlayLayer.hpp>
-#include <Geode/ui/Notification.hpp>
 #include <cocos2d.h>
 
 using namespace geode::prelude;
 
 namespace gdPulse {
 
-// Forward decl of the session-button callback (defined below).
 static void openSessionList(int levelID);
-
-// ============================================================================
-// PlayLayer hooks — heart of the mod
-// ============================================================================
 
 class $modify(PlayLayerPulse, PlayLayer) {
     struct Fields {
@@ -34,26 +28,21 @@ class $modify(PlayLayerPulse, PlayLayer) {
         cocos2d::CCNode* hud = nullptr;
     };
 
-    bool init(GJGameLevel* level, bool a, bool b) {
-        if (!PlayLayer::init(level, a, b)) return false;
+    bool init(GJGameLevel* level, bool dontCreateObjects) {
+        if (!PlayLayer::init(level, dontCreateObjects)) return false;
         if (!level) return true;
 
-        // Per user spec: only Classic, non-practice.
-        // m_level->m_levelType: 0=Local, 1=Editor, 2=Online. We accept all (PlayLayer
-        // is for classic levels); isPlatformer() tells us the platformer flag.
-        bool isPlatformer = false;
-        if (auto l = geode::cast::tryCast<GJGameLevel>(level); l) {
-            isPlatformer = (*l)->isPlatformer();
-        }
+        bool isPlatformer = level->isPlatformer();
         bool practice = m_isPracticeMode;
-        bool showInPractice = geode::Mod::get()->getSettingValue<bool>("showInPractice", false);
+        bool showInPractice = Mod::get()->getSettingValue<bool>("showInPractice");
         bool enabled = !isPlatformer && (!practice || showInPractice);
 
         auto fields = m_fields.self();
         fields->ticking = enabled;
 
         if (enabled) {
-            PulseSession::get().onLevelEnter(level->m_levelID, level->m_levelName, 0);
+            PulseSession::get().onLevelEnter(
+                static_cast<int>(level->m_levelID), level->m_levelName, 0);
 
             if (fields->hud == nullptr) {
                 auto hud = PulseHUD::create();
@@ -68,9 +57,8 @@ class $modify(PlayLayerPulse, PlayLayer) {
 
             PulseSession::get().onAttemptStart();
             fields->hasOpenAttempt = true;
-        } else {
-            // Hide HUD in disabled modes.
-            if (fields->hud) fields->hud->setVisible(false);
+        } else if (fields->hud) {
+            fields->hud->setVisible(false);
         }
         return true;
     }
@@ -79,21 +67,22 @@ class $modify(PlayLayerPulse, PlayLayer) {
         PlayLayer::resetLevel();
 
         auto fields = m_fields.self();
+        if (!fields->ticking) return;
+
         if (fields->hasOpenAttempt) {
-            float curPct = currentPercent();
-            PulseSession::get().onAttemptEnd((int)curPct, false);
+            PulseSession::get().onAttemptEnd(static_cast<int>(getCurrentPercent()), false);
         }
         PulseSession::get().onAttemptStart();
         fields->hasOpenAttempt = true;
     }
 
-    void onPlayerDeath() {
-        PlayLayer::onPlayerDeath();
+    void destroyPlayer(PlayerObject* player, GameObject* object) {
+        PlayLayer::destroyPlayer(player, object);
 
         auto fields = m_fields.self();
-        if (!fields->hasOpenAttempt) return;
+        if (!fields->ticking || !fields->hasOpenAttempt) return;
 
-        PulseSession::get().onAttemptEnd((int)currentPercent(), false);
+        PulseSession::get().onAttemptEnd(static_cast<int>(getCurrentPercent()), false);
         fields->hasOpenAttempt = false;
     }
 
@@ -132,37 +121,20 @@ class $modify(PlayLayerPulse, PlayLayer) {
         auto fields = m_fields.self();
         if (!fields->ticking || !PulseSession::get().hasOpenSession()) return;
 
-        int curPct = (int)currentPercent();
+        int curPct = static_cast<int>(getCurrentPercent());
         auto reading = PulseClient::get().latest();
         PulseSession::get().onTick(curPct, reading.bpm);
     }
-
-private:
-    float currentPercent() const {
-        if (!m_gameLayer || !m_gameLayer->m_player1) return 0.f;
-        float len = m_levelLength;
-        if (len <= 0.f) return 0.f;
-        float x = m_gameLayer->m_player1->getPosition().x;
-        float pct = x / len * 100.f;
-        if (pct < 0.f) pct = 0.f;
-        if (pct > 100.f) pct = 100.f;
-        return pct;
-    }
 };
 
-// ============================================================================
-// PauseLayer hook — add "Sessions" button to the other-menu (right side).
-// ============================================================================
-
 class $modify(PauseLayerPulse, PauseLayer) {
-    bool init() {
-        if (!PauseLayer::init()) return false;
+    bool init(bool unfocused) {
+        if (!PauseLayer::init(unfocused)) return false;
 
-        // Find the right-side menu (its center.x > other menus).
         cocos2d::CCMenu* targetMenu = nullptr;
         float maxX = -1e9f;
         for (auto* child : CCArrayExt<cocos2d::CCNode*>(this->getChildren())) {
-            auto* menu = dynamic_cast<cocos2d::CCMenu*>(child);
+            auto* menu = typeinfo_cast<cocos2d::CCMenu*>(child);
             if (!menu || menu->getChildrenCount() < 2) continue;
             float cx = menu->getPositionX();
             if (cx > maxX) {
@@ -172,41 +144,29 @@ class $modify(PauseLayerPulse, PauseLayer) {
         }
         if (!targetMenu) {
             log::warn("[pulse] could not find pause-layer other-menu");
-            return;
+            return true;
         }
 
         auto sprite = cocos2d::CCSprite::createWithSpriteFrameName("GJ_edit_btn_001.png");
         if (!sprite) sprite = cocos2d::CCSprite::create();
 
-        auto btn = cocos2d::CCMenuItemSpriteExtra::create(
-            sprite,
-            this,
-            menu_selector(PauseLayerPulse::onSessions)
-        );
+        auto btn = CCMenuItemSpriteExtra::create(
+            sprite, this, menu_selector(PauseLayerPulse::onSessions));
         btn->setScale(0.6f);
         btn->setID("pulse-sessions-btn"_spr);
         targetMenu->addChild(btn);
         targetMenu->updateLayout();
+        return true;
     }
 
     void onSessions(CCObject*) {
         int levelID = 0;
-        for (auto* child : CCArrayExt<cocos2d::CCNode*>(
-                cocos2d::CCDirector::sharedDirector()->getRunningScene()->getChildren())) {
-            if (auto* play = dynamic_cast<PlayLayer*>(child)) {
-                if (play->m_level) {
-                    levelID = play->m_level->m_levelID;
-                    break;
-                }
-            }
+        if (auto* play = PlayLayer::get()) {
+            if (play->m_level) levelID = static_cast<int>(play->m_level->m_levelID);
         }
         openSessionList(levelID);
     }
 };
-
-// ============================================================================
-// MenuLayer hook — always-available entry from the main menu.
-// ============================================================================
 
 class $modify(MenuLayerPulse, MenuLayer) {
     bool init() {
@@ -221,10 +181,7 @@ class $modify(MenuLayerPulse, MenuLayer) {
         if (!sprite) sprite = cocos2d::CCSprite::create();
 
         auto btn = CCMenuItemSpriteExtra::create(
-            sprite,
-            this,
-            menu_selector(MenuLayerPulse::onAllSessions)
-        );
+            sprite, this, menu_selector(MenuLayerPulse::onAllSessions));
         btn->setScale(0.6f);
         btn->setPosition({winSize.width - 26, 24});
         btn->setID("pulse-sessions-all-btn"_spr);
@@ -236,10 +193,6 @@ class $modify(MenuLayerPulse, MenuLayer) {
 
     void onAllSessions(CCObject*) { openSessionList(0); }
 };
-
-// ============================================================================
-// helpers
-// ============================================================================
 
 static void openSessionList(int levelID) {
     auto scene = cocos2d::CCScene::create();
@@ -255,19 +208,10 @@ static void openSessionList(int levelID) {
 
 }  // namespace gdPulse
 
-// ============================================================================
-// Lifecycle: start/stop the TCP client when the mod loads/unloads.
-// ============================================================================
-
 $on_mod(Loaded) {
     using namespace gdPulse;
-    auto port = geode::Mod::get()->getSettingValue<int64_t>("port");
+    auto port = Mod::get()->getSettingValue<int64_t>("port");
     PulseClient::get().setPort(static_cast<uint16_t>(port));
     PulseClient::get().start();
-    log::info("[pulse] mod loaded, TCP listening on 127.0.0.1:{}", port);
-}
-
-$on_mod(Unloaded) {
-    gdPulse::PulseClient::get().stop();
-    log::info("[pulse] mod unloaded, TCP client stopped");
+    log::info("[pulse] mod loaded, TCP client connecting to 127.0.0.1:{}", port);
 }

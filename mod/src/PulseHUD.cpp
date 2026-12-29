@@ -38,8 +38,8 @@ bool PulseHUD::init() {
     auto winSize = cocos2d::CCDirector::sharedDirector()->getWinSize();
     auto mod = geode::Mod::get();
 
-    float fontSize = mod->getSettingValue<float>("fontSize", 22.0f);
-    std::string colorHex = mod->getSettingValue<std::string>("textColor", "#FFFFFF");
+    float fontSize = mod->getSettingValue<float>("fontSize");
+    std::string colorHex = mod->getSettingValue<std::string>("textColor");
     auto col = parseHex(colorHex, {255, 255, 255});
 
     float pad = 12.f;

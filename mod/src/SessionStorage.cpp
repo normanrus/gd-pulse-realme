@@ -1,9 +1,10 @@
 #include "SessionStorage.h"
 
 #include <algorithm>
+#include <cstdio>
 #include <fstream>
-#include <geode/loader/Mod.hpp>
-#include <geode/loader/Log.hpp>
+#include <Geode/loader/Mod.hpp>
+#include <Geode/loader/Log.hpp>
 #include <sstream>
 
 namespace gdPulse {

@@ -6,6 +6,7 @@
 #include <Geode/ui/ScrollLayer.hpp>
 #include <Geode/ui/Notification.hpp>
 #include <cocos2d.h>
+#include <algorithm>
 #include <cstdio>
 
 namespace gdPulse {
@@ -41,7 +42,7 @@ bool SessionListLayer::init(int levelID) {
 
     // Back button
     auto backMenu = cocos2d::CCMenu::create();
-    auto backBtn = cocos2d::CCMenuItemSpriteExtra::create(
+    auto backBtn = CCMenuItemSpriteExtra::create(
         cocos2d::CCSprite::createWithSpriteFrameName("GJ_arrow_01_001.png"),
         this,
         menu_selector(SessionListLayer::onBack)
@@ -106,7 +107,7 @@ void SessionListLayer::buildUI(int levelID) {
         row->setAnchorPoint({0, 0.5f});
         row->setColor({230, 230, 240, 255});
 
-        auto item = cocos2d::CCMenuItemSpriteExtra::create(row, this, menu_selector(SessionListLayer::onSession));
+        auto item = CCMenuItemSpriteExtra::create(row, this, menu_selector(SessionListLayer::onSession));
         item->setTag(i);
         item->setPosition({0, 0});
         item->setContentSize({winSize.width - 32, rowH - 4});
@@ -125,9 +126,9 @@ void SessionListLayer::buildUI(int levelID) {
         child->setPosition({16, totalH - i * rowH - rowH / 2});
     }
 
-    auto scroll = geode::ScrollLayer::create({winSize.width - 32, winSize.height - 80},
-                                             {winSize.width - 32, totalH},
-                                             false, false);
+    float viewH = winSize.height - 80.f;
+    auto scroll = geode::ScrollLayer::create({winSize.width - 32.f, viewH}, true, true);
+    scroll->setContentLayerSize({winSize.width - 32.f, std::max(totalH, viewH)});
     scroll->m_contentLayer->addChild(listMenu);
     scroll->setPosition({16, 16});
     this->addChild(scroll, 5);
