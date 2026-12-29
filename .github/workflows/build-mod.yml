@@ -20,6 +20,8 @@ jobs:
           sdk: given
           cli: latest
           build-config: Release
+          # Some Geode deps still declare cmake_minimum_required(<3.5), which CMake 4 rejects.
+          configure-args: -DCMAKE_POLICY_VERSION_MINIMUM=3.5
 
       - name: Upload .geode
         uses: actions/upload-artifact@v4
