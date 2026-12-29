@@ -8,7 +8,10 @@
   "name": "GD Pulse (Realme Fit)",
   "developer": "you",
   "description": "Shows live heart rate from Realme Watch S100 (via the pulse-bridge Android companion). Tracks BPM per attempt by progress percent and stores sessions per level. See README.",
-  "tags": ["utility", "interface"],
+  "tags": [
+    "utility",
+    "interface"
+  ],
   "settings": {
     "port": {
       "type": "int",
@@ -36,7 +39,7 @@
       "type": "bool",
       "default": false,
       "name": "Show HUD in Practice mode",
-      "description": "If enabled, the heart-rate HUD is also shown in Practice mode and platformer levels."
+      "description": "If enabled, the heart-rate HUD is also shown in Practice mode."
     },
     "pollHz": {
       "type": "int",

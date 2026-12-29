@@ -18,7 +18,7 @@ Realme Watch S100 uses a proprietary BLE protocol that no PC-side library suppor
 
 Requires:
 - Windows, Visual Studio 2022 with C++ Desktop workload
-- Geode SDK 3.4.0 or newer (https://geode-sdk.org)
+- Geode SDK 6.2.0 (GD 2.2091) (https://geode-sdk.org)
 - CMake 3.21+
 - The Geode mod build helper (`geode-cli` or follow the manual instructions in the SDK readme)
 
