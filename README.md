@@ -65,8 +65,17 @@ leaves two realistic outcomes:
 
 1. **The watch exposes the standard heart-rate service** (many watches do while
    a workout/heart-rate screen is open). Install the app, tap **Scan nearby
-   Bluetooth devices**, and look for your watch in the list. A `<- HEART RATE`
-   marker next to it means the Watch (BLE) source will work.
+   Bluetooth devices**, then **tap a device in the list**. Tapping connects to it
+   and reports its real name plus whether it has a heart-rate service, because
+   BLE advertisements usually carry no name at all — a list of bare MAC addresses
+   is normal, not a bug.
+
+   A `<- HEART RATE` marker, or `Heart-rate service: YES` after tapping, means the
+   Watch (BLE) source will work.
+
+   If the watch does not appear at all, it is almost certainly still connected to
+   Realme Fit: a watch that holds a connection stops advertising. Force-stop
+   Realme Fit (or unpair the watch there) and scan again.
 2. **It does not.** Then no amount of software on the phone can read it. Health
    Connect only works if Realme Fit writes heart rate into it, which is a
    separate setting and is frequently absent. A cheap standard BLE chest strap

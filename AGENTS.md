@@ -76,6 +76,18 @@
 - An `Activity` that calls `finish()` in `onCreate` is indistinguishable from a
   crash to the user. Always leave a status screen on screen.
 
+## UI placement and the black screen
+
+- Buttons live in their own `CCMenu` pinned to a screen corner
+  (`addSessionsButton` in main.cpp). Inserting into a game menu, whether found by
+  node ID or by a geometric heuristic, put the button in the wrong container
+  twice. Corners are deterministic.
+- Never stack two popups. Every `FLAlertLayer` adds a full-screen dim layer, so
+  two open at once look like a black screen. The session list and the graph are
+  therefore one popup with a Back button.
+- `SessionListLayer.cpp` carries `kBuildTag`; it is rendered at the bottom of the
+  popup so a user report can be matched to a build.
+
 ## Hard limits worth remembering
 
 - Realme watches use a proprietary, authenticated BLE protocol with no public
