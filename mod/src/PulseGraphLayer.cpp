@@ -1,8 +1,10 @@
 #include "PulseGraphLayer.h"
 
+#include <Geode/cocos/draw_nodes/CCDrawNode.h>
 #include <Geode/ui/Label.hpp>
 #include <Geode/utils/cocos.hpp>
 
+#include <algorithm>
 #include <cstdio>
 #include <vector>
 
