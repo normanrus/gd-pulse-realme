@@ -1,6 +1,7 @@
 #include "SessionStorage.h"
 
 #include <Geode/loader/Log.hpp>
+#include <asp/fs/std.hpp>
 #include <Geode/loader/Mod.hpp>
 
 #include <algorithm>
