@@ -33,3 +33,33 @@
   `#include <asp/fs/std.hpp>` + `.toStdPath().unwrapOrDefault()` to get `std::filesystem::path`.
 - `$on_mod()` only accepts `Loaded` / `DataLoaded` / `DataSaved` (no `Unloaded`).
 - `ccColor3B` literals take 3 components, `ccColor4F`/`ccColor4B` take 4.
+
+## UI gotchas found by testing in-game
+
+- `GJ_edit_btn_001.png` and `GJ_heartOn_001.png` are **not** frames in the 2.2091
+  sheets. `CCSprite::createWithSpriteFrameName` returns a node that silently
+  renders nothing, so the button looks invisible. `GJ_statsBtn_001.png` works.
+  Prefer `CircleButtonSprite` so the button also gets a visible base.
+- Never build mod UI as a `CCLayer` pushed with `replaceScene`: popping it leaves
+  a black screen because the original scene is gone. Subclass `geode::Popup` and
+  call `show()`, which overlays the current layer.
+- Node IDs (`right-button-menu`, `left-side-menu`) come from the separate
+  `geode.node-ids` mod and are absent if it is not installed. Always keep a
+  geometric fallback.
+- `LevelInfoLayer::init(GJGameLevel*, bool)` is the hook for buttons on a level's
+  info page; `m_level` is available there.
+
+## Companion app gotchas
+
+- Health Connect permissions are **not** Android runtime permissions.
+  `ActivityCompat.requestPermissions` silently does nothing for them. The app
+  must declare `android.permission.health.READ_HEART_RATE`, add an
+  `androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE` intent-filter, and send the
+  user to `HealthConnectClient.ACTION_HEALTH_CONNECT_SETTINGS`.
+- `connect-client:1.1.0-alpha10` requires `compileSdk 35`, which in turn needs
+  AGP >= 8.7 and Gradle >= 8.9, and the CI must install `platforms;android-35`.
+- Declare the AGP version in **one** place (root `build.gradle`). Repeating it in
+  `app/build.gradle` fails with "plugin is already on the classpath with a
+  different version".
+- An `Activity` that calls `finish()` in `onCreate` is indistinguishable from a
+  crash to the user. Always leave a status screen on screen.
