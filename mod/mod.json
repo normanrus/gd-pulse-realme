@@ -1,0 +1,53 @@
+{
+  "geode": "3.4.0",
+  "gd": {
+    "win": "2.2091"
+  },
+  "id": "gd.pulse.realme",
+  "name": "GD Pulse (Realme Fit)",
+  "developer": "you",
+  "description": "Shows live heart rate from Realme Watch S100 (via the pulse-bridge Android companion). Tracks BPM per attempt by progress percent and stores sessions per level. See README.",
+  "tags": ["utility", "interface", "android"],
+  "resources": {
+    "sprites": [],
+    "fonts": []
+  },
+  "settings": {
+    "port": {
+      "type": "int",
+      "default": 38217,
+      "min": 1024,
+      "max": 65535,
+      "name": "Companion TCP port",
+      "description": "TCP port the Android companion (pulse-bridge) listens on. Default 38217."
+    },
+    "fontSize": {
+      "type": "float",
+      "default": 22.0,
+      "min": 10.0,
+      "max": 80.0,
+      "name": "HUD font size",
+      "description": "Font size of the BPM number."
+    },
+    "textColor": {
+      "type": "string",
+      "default": "#FFFFFF",
+      "name": "HUD color",
+      "description": "HUD text color (hex, e.g. #FFFFFF)."
+    },
+    "showInPractice": {
+      "type": "bool",
+      "default": false,
+      "name": "Show HUD in Practice mode",
+      "description": "If enabled, the heart-rate HUD is also shown in Practice mode and platformer levels."
+    },
+    "pollHz": {
+      "type": "int",
+      "default": 2,
+      "min": 1,
+      "max": 10,
+      "name": "Companion poll rate (Hz)",
+      "description": "How often the Android companion reads HR from Health Connect. The mod itself does not use this."
+    }
+  }
+}
